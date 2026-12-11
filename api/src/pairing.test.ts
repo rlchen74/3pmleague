@@ -114,4 +114,17 @@ describe('suggestForPlayer', () => {
     }
     expect(suggestForPlayer(input)).toEqual(suggestForPlayer(input))
   })
+  it('prefers opponents who still need counting games', () => {
+  const r = suggestForPlayer({
+    viewerId: 1,
+    days: free([1, 2, 3, 4, 5, 6, 7, 8], [day]),
+    gamesPlayed: { 2: 5, 3: 5, 4: 5 },
+    met: {},
+    target: 6,
+    needed: 5,
+    maxOptions: 1,
+    seed: 3,
+    })
+    expect(r.options[0].opponents.every((p) => p >= 5)).toBe(true)
+  })
 })

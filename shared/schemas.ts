@@ -12,6 +12,8 @@ const isTile = (s: string) => {
 
 // ---- Scoring rules: edit these to change the league's formula ----
 export const HANDS_PER_GAME = 8
+export const MAX_GAMES = 6 // most counting games a player can play in a season
+export const GAMES_COUNTED = 5 // how many of a player's best scores make up their points
 export const FAAN_MIN = 3
 export const FAAN_MAX = 13
 export const winPoints = (faan: number) => faan * 2 - 3

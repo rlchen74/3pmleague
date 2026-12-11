@@ -121,7 +121,8 @@ export interface PersonalInput {
   days: Record<number, string[]> // playerId -> free days this week
   gamesPlayed: Record<number, number>
   met: Record<number, number[]>
-  target?: number
+  target?: number // most counting games anyone can play
+  needed?: number // games a player should reach; tables of players still below it come first
   maxOptions?: number
   seed?: number
 }
@@ -153,10 +154,11 @@ function mulberry32(seed: number) {
 }
 
 // Up to `maxOptions` tables the viewer could play this week. Each has three opponents who are
-// free the same day, who have not faced the viewer or each other, and who still need games.
-// No opponent appears in more than one option.
+// free the same day, who have not faced the viewer or each other, and who are under the game cap.
+// Tables full of players who still need games come first. No opponent appears in two options.
 export function suggestForPlayer(input: PersonalInput): PersonalResult {
   const target = input.target ?? TARGET_GAMES
+  const needed = input.needed ?? TARGET_GAMES
   const maxOptions = input.maxOptions ?? 3
   const gp = (p: number) => input.gamesPlayed[p] ?? 0
   const haveMet = (a: number, b: number) => input.met[a]?.includes(b) ?? false
@@ -164,7 +166,7 @@ export function suggestForPlayer(input: PersonalInput): PersonalResult {
   const rand = mulberry32(input.seed ?? 0)
 
   if (gp(v) >= target) {
-    return { options: [], reason: `You've already played your ${target} league games.` }
+    return { options: [], reason: `You've already played the maximum of ${target} league games.` }
   }
   const myDays = input.days[v] ?? []
   if (myDays.length === 0) {
@@ -176,7 +178,7 @@ export function suggestForPlayer(input: PersonalInput): PersonalResult {
     .filter((p) => p !== v && gp(p) < target && !haveMet(v, p))
 
   // Every valid table on every day I am free
-  type Candidate = { day: string; opponents: number[] }
+  type Candidate = { day: string; opponents: number[]; score: number }
   const all: Candidate[] = []
   for (const day of [...myDays].sort()) {
     const pool = others.filter((p) => (input.days[p] ?? []).includes(day))
@@ -185,7 +187,9 @@ export function suggestForPlayer(input: PersonalInput): PersonalResult {
         if (haveMet(pool[a], pool[b])) continue
         for (let c = b + 1; c < pool.length; c++) {
           if (haveMet(pool[a], pool[c]) || haveMet(pool[b], pool[c])) continue
-          all.push({ day, opponents: [pool[a], pool[b], pool[c]] })
+          const opponents = [pool[a], pool[b], pool[c]]
+          // Score = how many opponents still need counting games
+          all.push({ day, opponents, score: opponents.filter((p) => gp(p) < needed).length })
         }
       }
     }
@@ -195,7 +199,7 @@ export function suggestForPlayer(input: PersonalInput): PersonalResult {
     return {
       options: [],
       reason:
-        'No day this week has three other free players you have not faced yet who still need games.',
+        'No day this week has three other free players you have not faced yet who can still play.',
     }
   }
 
@@ -207,12 +211,13 @@ export function suggestForPlayer(input: PersonalInput): PersonalResult {
     return items
   }
 
-  // Several random passes; keep whichever finds the most tables with completely different people
+  // Several random passes (best-scoring tables first within each); keep whichever finds the
+  // most tables with completely different people
   let best: Candidate[] = []
   for (let attempt = 0; attempt < 60 && best.length < maxOptions; attempt++) {
     const chosen: Candidate[] = []
     const used = new Set<number>()
-    for (const c of shuffle([...all])) {
+    for (const c of shuffle([...all]).sort((x, y) => y.score - x.score)) {
       if (c.opponents.some((p) => used.has(p))) continue
       chosen.push(c)
       c.opponents.forEach((p) => used.add(p))
@@ -222,5 +227,5 @@ export function suggestForPlayer(input: PersonalInput): PersonalResult {
   }
 
   best.sort((x, y) => x.day.localeCompare(y.day))
-  return { options: best, reason: null }
+  return { options: best.map(({ day, opponents }) => ({ day, opponents })), reason: null }
 }
