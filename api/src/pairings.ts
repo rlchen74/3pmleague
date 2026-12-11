@@ -8,6 +8,7 @@ import { requireLogin } from './games.js'
 import { todayStr, addDays, WINDOW_DAYS } from './availability.js'
 import { suggestForPlayer, hashSeed } from './pairing.js'
 import { currentSeason, gameIdsIn } from './seasonUtils.js'
+import { MAX_GAMES, GAMES_COUNTED } from '../../shared/schemas.js'
 
 export const router = Router()
 
@@ -76,5 +77,15 @@ router.get('/pairings', requireLogin, async (req, res) => {
   for (const r of pairRows) (met[r.a] ??= []).push(r.b)
 
   const seed = hashSeed(`${res.locals.playerId}|${weekStart}|${shuffle}`)
-  res.json(suggestForPlayer({ viewerId: res.locals.playerId, days, gamesPlayed, met, seed }))
+    res.json(
+    suggestForPlayer({
+      viewerId: res.locals.playerId,
+      days,
+      gamesPlayed,
+      met,
+      seed,
+      target: MAX_GAMES,
+      needed: GAMES_COUNTED,
+    }),
+  )
 })

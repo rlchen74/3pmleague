@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
 import { Tile } from '../tiles'
+import { GAMES_COUNTED, MAX_GAMES } from '../../../shared/schemas'
 
 interface Row {
   id: number
   firstName: string
   tile: string | null
-  games: number
+  games: number 
+  counted: number
   points: number
   wins: number
   dealIns: number
@@ -49,6 +51,10 @@ export default function Standings() {
           </select>
         )}
       </div>
+      <p className="mb-2 text-xs text-slate-600">
+      Points are each player's best {GAMES_COUNTED} games. GP is all counted games played, up to{' '}
+      {MAX_GAMES}.
+      </p>
       <div className="overflow-x-auto rounded-lg bg-white shadow">
         <table className="w-full text-left text-sm">
           <thead className="bg-brand-100 text-brand-900">
@@ -77,7 +83,7 @@ export default function Standings() {
                 <td className="p-3 text-right font-bold">{r.points}</td>
                 <td className="p-3 text-right">{r.games}</td>
                 <td className="p-3 text-right">
-                  {r.games ? (r.points / r.games).toFixed(1) : '–'}
+                  {r.counted ? (r.points / r.counted).toFixed(1) : '–'}
                 </td>
                 <td className="p-3 text-right">{r.wins}</td>
                 <td className="p-3 text-right">{r.dealIns}</td>

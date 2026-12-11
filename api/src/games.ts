@@ -1,9 +1,16 @@
 import { Router, type RequestHandler } from 'express'
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm'
 import { db } from './db/index.js'
 import { players, games, gameResults, hands } from './db/schema.js'
 import { currentSeason, gameIdsIn } from './seasonUtils.js'
-import { gameSchema, computeResults } from '../../shared/schemas.js'
+import { summarize, type ResultRow } from './standings.js'
+import {
+  gameSchema,
+  computeResults,
+  MAX_GAMES,
+  GAMES_COUNTED,
+  type GameInput,
+} from '../../shared/schemas.js'
 
 export const router = Router()
 
@@ -23,32 +30,75 @@ export const requireAdmin: RequestHandler = async (req, res, next) => {
   next()
 }
 
+// If any counting player already has the maximum games this season, explain who and how to fix it
+async function capProblem(
+  seasonId: number,
+  game: GameInput,
+  excludeGameId?: number,
+): Promise<string | null> {
+  const counting = game.players.filter((p) => p.countsTowardStandings).map((p) => p.playerId)
+  if (counting.length === 0) return null
+  const rows = await db
+    .select({ playerId: gameResults.playerId, n: count() })
+    .from(gameResults)
+    .where(
+      and(
+        eq(gameResults.countsTowardStandings, true),
+        inArray(gameResults.playerId, counting),
+        inArray(gameResults.gameId, gameIdsIn(seasonId)),
+        excludeGameId ? ne(gameResults.gameId, excludeGameId) : undefined,
+      ),
+    )
+    .groupBy(gameResults.playerId)
+  const full = rows.filter((r) => r.n >= MAX_GAMES).map((r) => r.playerId)
+  if (full.length === 0) return null
+  const named = await db
+    .select({ firstName: players.firstName })
+    .from(players)
+    .where(inArray(players.id, full))
+  const list = named.map((p) => p.firstName).join(', ')
+  return `${list} already ${full.length > 1 ? 'have' : 'has'} ${MAX_GAMES} counted games this season. Tick "friendly game" for ${full.length > 1 ? 'them' : 'that player'} to record it without counting it.`
+}
+
 // Standings are calculated from game results for one season, never stored
 router.get('/standings', requireLogin, async (req, res) => {
   const requested = Number(req.query.seasonId)
   const seasonId =
     Number.isInteger(requested) && requested > 0 ? requested : (await currentSeason()).id
-  const rows = await db
-    .select({
-      id: players.id,
-      firstName: players.firstName,
-      tile: players.tile,
-      isActive: players.isActive,
-      games: count(gameResults.id),
-      points: sql<number>`coalesce(sum(${gameResults.score}), 0)`.mapWith(Number),
-      wins: sql<number>`coalesce(sum(${gameResults.wins}), 0)`.mapWith(Number),
-      dealIns: sql<number>`coalesce(sum(${gameResults.dealIns}), 0)`.mapWith(Number),
-    })
-    .from(players)
-    .leftJoin(
-      gameResults,
-      and(
-        eq(gameResults.playerId, players.id),
-        eq(gameResults.countsTowardStandings, true),
-        inArray(gameResults.gameId, gameIdsIn(seasonId)),
+  const [people, results] = await Promise.all([
+    db
+      .select({
+        id: players.id,
+        firstName: players.firstName,
+        tile: players.tile,
+        isActive: players.isActive,
+      })
+      .from(players),
+    db
+      .select({
+        playerId: gameResults.playerId,
+        score: gameResults.score,
+        wins: gameResults.wins,
+        dealIns: gameResults.dealIns,
+      })
+      .from(gameResults)
+      .where(
+        and(
+          eq(gameResults.countsTowardStandings, true),
+          inArray(gameResults.gameId, gameIdsIn(seasonId)),
+        ),
       ),
-    )
-    .groupBy(players.id, players.firstName, players.tile, players.isActive)
+  ])
+  const byPlayer = new Map<number, ResultRow[]>()
+  for (const r of results) {
+    const list = byPlayer.get(r.playerId) ?? []
+    list.push(r)
+    byPlayer.set(r.playerId, list)
+  }
+  const rows = people.map((p) => ({
+    ...p,
+    ...summarize(byPlayer.get(p.id) ?? [], GAMES_COUNTED),
+  }))
   // Inactive players only appear if they played in this season
   const shown = rows.filter((r) => r.isActive || r.games > 0)
   shown.sort((a, b) => b.points - a.points || a.firstName.localeCompare(b.firstName))
@@ -110,6 +160,8 @@ router.post('/games', requireLogin, async (req, res) => {
   const game = parsed.data
   const results = computeResults(game)
   const season = await currentSeason()
+  const problem = await capProblem(season.id, game)
+  if (problem) return void res.status(400).json({ error: problem })
   // One transaction: the game, its hands, and every player's result save together or not at all
   const created = await db.transaction(async (tx) => {
     const [g] = await tx
@@ -159,6 +211,8 @@ router.put('/games/:id', requireLogin, async (req, res) => {
   if (game.enteredBy !== me.id && !me.isAdmin) {
     return void res.status(403).json({ error: 'Only the person who entered it can edit it' })
   }
+  const problem = await capProblem(game.seasonId ?? (await currentSeason()).id, parsed.data, id)
+  if (problem) return void res.status(400).json({ error: problem })
   const data = parsed.data
   const results = computeResults(data)
   await db.transaction(async (tx) => {
