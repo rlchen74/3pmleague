@@ -23,3 +23,34 @@ export function summarize(rows: ResultRow[], keep: number): PlayerStats {
     dealIns: rows.reduce((sum, r) => sum + r.dealIns, 0),
   }
 }
+
+export interface GameRow extends ResultRow {
+  gameId: number
+  playedOn: string
+}
+
+export interface GameLine {
+  gameId: number
+  playedOn: string
+  score: number
+  wins: number
+  dealIns: number
+  counted: boolean
+}
+
+// A player's games in date order, each marked as counted or dropped.
+// The `keep` highest scores count; on a tie the earlier game is kept.
+export function listGames(rows: GameRow[], keep: number): GameLine[] {
+  const ranked = [...rows].sort((a, b) => b.score - a.score || a.gameId - b.gameId)
+  const countedIds = new Set(ranked.slice(0, keep).map((r) => r.gameId))
+  return [...rows]
+    .sort((a, b) => a.playedOn.localeCompare(b.playedOn) || a.gameId - b.gameId)
+    .map((r) => ({
+      gameId: r.gameId,
+      playedOn: r.playedOn,
+      score: r.score,
+      wins: r.wins,
+      dealIns: r.dealIns,
+      counted: countedIds.has(r.gameId),
+    }))
+}

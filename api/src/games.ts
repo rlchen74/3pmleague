@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm'
 import { db } from './db/index.js'
 import { players, games, gameResults, hands } from './db/schema.js'
 import { currentSeason, gameIdsIn } from './seasonUtils.js'
-import { summarize, type ResultRow } from './standings.js'
+import { summarize, listGames, type GameRow } from './standings.js'
 import {
   gameSchema,
   computeResults,
@@ -77,11 +77,14 @@ router.get('/standings', requireLogin, async (req, res) => {
     db
       .select({
         playerId: gameResults.playerId,
+        gameId: gameResults.gameId,
+        playedOn: games.playedOn,
         score: gameResults.score,
         wins: gameResults.wins,
         dealIns: gameResults.dealIns,
       })
       .from(gameResults)
+      .innerJoin(games, eq(gameResults.gameId, games.id))
       .where(
         and(
           eq(gameResults.countsTowardStandings, true),
@@ -89,16 +92,20 @@ router.get('/standings', requireLogin, async (req, res) => {
         ),
       ),
   ])
-  const byPlayer = new Map<number, ResultRow[]>()
+  const byPlayer = new Map<number, GameRow[]>()
   for (const r of results) {
     const list = byPlayer.get(r.playerId) ?? []
     list.push(r)
     byPlayer.set(r.playerId, list)
   }
-  const rows = people.map((p) => ({
-    ...p,
-    ...summarize(byPlayer.get(p.id) ?? [], GAMES_COUNTED),
-  }))
+  const rows = people.map((p) => {
+    const mine = byPlayer.get(p.id) ?? []
+    return {
+      ...p,
+      ...summarize(mine, GAMES_COUNTED),
+      log: listGames(mine, GAMES_COUNTED),
+    }
+  })
   // Inactive players only appear if they played in this season
   const shown = rows.filter((r) => r.isActive || r.games > 0)
   shown.sort((a, b) => b.points - a.points || a.firstName.localeCompare(b.firstName))
