@@ -72,7 +72,7 @@ export default function Standings() {
         {MAX_GAMES}. Tap a name to see their games.
       </p>
       <div className="overflow-x-auto rounded-lg bg-white shadow">
-        <table className="w-full text-left text-sm">
+        <table className="w-full min-w-[34rem] text-left text-sm">
           <thead className="bg-brand-100 text-brand-900">
             <tr>
               <th className="p-3">#</th>
@@ -92,7 +92,7 @@ export default function Standings() {
                 <Fragment key={r.id}>
                   <tr className="border-t border-brand-100">
                     <td className="p-3">{i + 1}</td>
-                    <td className="min-w-[8rem] p-3 font-semibold">
+                    <td className="min-w-[11rem] p-3 font-semibold">
                       <button
                         onClick={() => setOpen(isOpen ? null : r.id)}
                         aria-expanded={isOpen}
